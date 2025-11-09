@@ -1,5 +1,4 @@
 import { Command } from 'commander';
-import { XMLBuilder } from 'fast-xml-parser';
 import fs from 'fs';
 import http from 'http';
 
