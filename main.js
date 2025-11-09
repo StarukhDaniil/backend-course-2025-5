@@ -3,6 +3,7 @@ import fs from 'fs';
 import http from 'http';
 import url from 'url'
 import path from 'path'
+import superagent from 'superagent'
 
 const program = new Command();
 
@@ -53,47 +54,66 @@ const server = http.createServer(async (req, res) => {
     const filePath = path.join(options.cache, `${code}.jpg`);
 
     try {
-        switch (req.method) {
-        case 'GET':
-            try {
-            res.writeHead(200, { 'Content-Type': 'image/jpeg' });
-            res.end(data);
-            } catch {
+    switch (req.method) {
+      case 'GET':
+        try {
+          // читаємо з кешу
+          const data = await fs.promises.readFile(filePath);
+          res.writeHead(200, { 'Content-Type': 'image/jpeg' });
+          res.end(data);
+          console.log(`Відправлено з кешу: ${code}`);
+        } catch {
+          // якщо нема в кеші — запитуємо з http.cat
+          console.log(`Завантаження з https://http.cat/${code}`);
+          try {
+            const response = await superagent.get(`https://http.cat/${code}`).responseType('blob');
+            if (response.status === 200 && response.body) {
+              await fs.promises.writeFile(filePath, response.body);
+              res.writeHead(200, { 'Content-Type': 'image/jpeg' });
+              res.end(response.body);
+              console.log(`Збережено у кеш: ${code}`);
+            } else {
+              res.writeHead(404, { 'Content-Type': 'text/plain' });
+              res.end('Not Found');
+            }
+          } catch (err) {
+            console.error(`Помилка при отриманні з http.cat: ${err.message}`);
             res.writeHead(404, { 'Content-Type': 'text/plain' });
             res.end('Not Found');
-            }
-            break;
-
-        case 'PUT':
-            const chunks = [];
-            for await (const chunk of req) {
-            chunks.push(chunk);
-            }
-            const buffer = Buffer.concat(chunks);
-            await fs.writeFile(filePath, buffer);
-            res.writeHead(201, { 'Content-Type': 'text/plain' });
-            res.end('Created');
-            break;
-
-        case 'DELETE':
-            try {
-            await fs.unlink(filePath);
-            res.writeHead(200, { 'Content-Type': 'text/plain' });
-            res.end('Deleted');
-            } catch {
-            res.writeHead(404, { 'Content-Type': 'text/plain' });
-            res.end('Not Found');
-            }
-            break;
-
-        default:
-            res.writeHead(405, { 'Content-Type': 'text/plain' });
-            res.end('Method Not Allowed');
+          }
         }
-    } catch (err) {
-        res.writeHead(500, { 'Content-Type': 'text/plain' });
-        res.end('Internal Server Error');
+        break;
+
+      case 'PUT':
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const buffer = Buffer.concat(chunks);
+        await fs.promises.writeFile(filePath, buffer);
+        res.writeHead(201, { 'Content-Type': 'text/plain' });
+        res.end('Created');
+        console.log(`Файл записано: ${code}`);
+        break;
+
+      case 'DELETE':
+        try {
+          await fs.promises.unlink(filePath);
+          res.writeHead(200, { 'Content-Type': 'text/plain' });
+          res.end('Deleted');
+          console.log(`Видалено файл: ${code}`);
+        } catch {
+          res.writeHead(404, { 'Content-Type': 'text/plain' });
+          res.end('Not Found');
+        }
+        break;
+
+      default:
+        res.writeHead(405, { 'Content-Type': 'text/plain' });
+        res.end('Method Not Allowed');
     }
+  } catch (err) {
+    res.writeHead(500, { 'Content-Type': 'text/plain' });
+    res.end('Internal Server Error');
+  }
 });
 
 server.listen(options.port, options.host, () => {
